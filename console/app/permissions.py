@@ -13,9 +13,11 @@ PERMISSIONS = {
     "backends.view": "See the Google Maps servers and their health",
     "backends.manage": "Add, change, reorder and remove Google Maps servers",
     "settings.manage": "Change time limits and how long the log is kept",
-    "tests.run": "Run Try it",
+    "tests.run": "Run Try it (one route)",
+    "tests.stress": "Run a stress test (many routes at once)",
     "audit.view": "Check the audit trail",
     "admins.manage": "Create console users and set their roles",
+    "system.update": "Check for and install updates (the console and the scraper next to it)",
 }
 
 _ALL = set(PERMISSIONS)

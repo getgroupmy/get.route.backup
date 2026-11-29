@@ -62,6 +62,7 @@
     <button data-tab="servers">Servers</button>
     <button data-tab="try">Try it</button>
     <button data-tab="settings">Settings</button>
+    <button data-tab="changelog">Changelog</button>
     <button data-tab="admins">Admins</button>
     <button data-tab="audit">Audit</button>
   </nav>
@@ -155,6 +156,32 @@
       </div>
       <div id="tOut" class="note hide"></div>
     </div>
+    <div class="card" data-perm="tests.stress"><h2>Stress test</h2>
+      <p class="mute">Many routes sent at the same time through the service, exactly as apps' calls go: servers in order, failover and rests included. Each call is a real Google Maps lookup, and a busy scraper may rest for a minute afterwards, so run it outside busy hours. Most 100 at once.</p>
+      <div class="grid">
+        <div><label for="xCalls">Calls at once</label><input id="xCalls" type="number" min="1" max="100" value="8"></div>
+        <div><label for="xSpread">Spread (km)</label><input id="xSpread" type="number" min="0.2" max="50" step="0.1" value="3"></div>
+        <div><label style="display:flex;gap:8px;align-items:center"><input id="xVary" type="checkbox" checked style="width:auto"> A different trip each call</label></div>
+        <div><button class="btn primary" id="xGo" type="button">Run</button></div>
+      </div>
+      <p class="mute">Uses From and To above. With a different trip each call, both ends move by up to the spread (when they are lat,lng), so the scraper's 60-second cache can't answer for it.</p>
+      <div id="xSummary" class="hide"></div>
+      <div class="scroll hide" id="xTable"><table><thead><tr><th>#</th><th>Result</th><th>Server</th><th>Time</th><th>Tries</th><th>Route</th></tr></thead><tbody id="xRows"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="tab-changelog" class="tab hide">
+    <div class="card" data-perm="system.update"><h2>Update</h2>
+      <p class="mute">The owner and admins only. Brings in the latest version, installs what changed, checks that the console (and the scraper next to it, on the Mac) still start, and goes back if not. Then it restarts the scraper if its code changed, and this console. About 10 to 60 seconds; apps' calls during the restart go to the other Google Maps server.</p>
+      <p id="sysVersion"></p>
+      <div class="bar"><button class="btn" id="sysCheck" type="button">Check for updates</button><button class="btn primary hide" id="sysGo" type="button">Update and restart</button><span id="sysNote" class="mute"></span></div>
+      <ul id="sysWaiting"></ul>
+    </div>
+    <div class="card"><h2>Changelog</h2>
+      <p class="mute">Every version this console has run: updates from this page and from the terminal are both recorded.</p>
+      <p id="clCurrent" class="mute"></p>
+      <div id="changelog"></div>
+    </div>
   </section>
 
   <section id="tab-settings" class="tab hide">
@@ -229,7 +256,7 @@ function show(authed) {
   $("firstrun").classList.toggle("hide", authed || !me || me.has_users);
   if (!authed) { document.querySelectorAll(".tab").forEach(t => t.classList.add("hide")); return; }
   document.querySelectorAll("[data-perm]").forEach(e => e.classList.toggle("hide", !can(e.dataset.perm)));
-  const allowed = { overview: "overview.view", log: "overview.view", clients: "clients.view", servers: "backends.view", try: "tests.run", settings: "backends.view", admins: "admins.manage", audit: "audit.view" };
+  const allowed = { overview: "overview.view", log: "overview.view", clients: "clients.view", servers: "backends.view", try: "tests.run", settings: "backends.view", changelog: "overview.view", admins: "admins.manage", audit: "audit.view" };
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("hide", !can(allowed[b.dataset.tab])));
   const first = [...document.querySelectorAll("nav button")].find(b => !b.classList.contains("hide"));
   if (first) open(first.dataset.tab);
@@ -239,7 +266,7 @@ function open(tab) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hide", t.id !== "tab-" + tab));
   lastAuto[tab] = Date.now();
-  ({ overview: loadOverview, log: loadLog, clients: loadClients, servers: loadServers, settings: loadSettings, admins: loadAdmins, audit: loadAudit }[tab] || (() => {}))();
+  ({ overview: loadOverview, log: loadLog, clients: loadClients, servers: loadServers, settings: loadSettings, changelog: loadChanges, admins: loadAdmins, audit: loadAudit }[tab] || (() => {}))();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => open(b.dataset.tab));
 
@@ -343,6 +370,79 @@ $("tGo").onclick = async () => {
     $("tOut").replaceChildren(h("b", { class: r.status === 200 ? "ok" : "bad" }, r.status === 200 ? "Answered" : "No route"), ` by ${r.server || "no server"} in ${ms(r.latency_ms)}` + (r.attempts > 1 ? ` (${r.attempts} servers tried)` : "") + ": ", r.summary, r.error && r.status !== 200 ? h("div", { class: "mute" }, r.error) : "");
   } catch (e) { $("tOut").textContent = e.message; }
   $("tGo").disabled = false;
+};
+
+// ---- stress test ----
+$("xGo").onclick = async () => {
+  const calls = Math.max(1, Math.min(100, +$("xCalls").value || 1));
+  if (calls > 20 && !confirmIn(`Send ${calls} Google Maps lookups at once?`)) return;
+  $("xGo").disabled = true; busy++;
+  $("xSummary").classList.remove("hide"); $("xSummary").replaceChildren(h("p", { class: "mute" }, `Sending ${calls} at once…`));
+  $("xTable").classList.add("hide");
+  try {
+    const r = await api("/stress", { method: "POST", body: JSON.stringify({ from: $("tFrom").value, to: $("tTo").value, calls, vary: $("xVary").checked, spread_km: +$("xSpread").value || 3 }) });
+    const s = r.summary, pct = s.calls ? Math.round(100 * s.answered / s.calls) : 0;
+    $("xSummary").replaceChildren(
+      h("div", { class: "stats" },
+        h("div", { class: "stat" }, h("b", { class: pct === 100 ? "ok" : pct >= 80 ? "warn" : "bad" }, `${s.answered} / ${s.calls}`), "answered"),
+        h("div", { class: "stat" }, h("b", {}, `${s.with_shape} / ${s.answered}`), "with road shape"),
+        h("div", { class: "stat" }, h("b", {}, ms(s.p50_ms)), "median time"),
+        h("div", { class: "stat" }, h("b", {}, ms(s.p90_ms)), "9 in 10 within"),
+        h("div", { class: "stat" }, h("b", {}, ms(s.max_ms)), "slowest"),
+        h("div", { class: "stat" }, h("b", {}, ms(s.wall_ms)), "all of them"),
+        h("div", { class: "stat" }, h("b", {}, s.no_route), "no route"),
+        h("div", { class: "stat" }, h("b", {}, s.failed), "failed")),
+      h("p", { class: "mute" }, "By server: " + s.by_server.map(d => `${d.server} ${d.ok}/${d.calls}`).join(" · ")));
+    $("xRows").replaceChildren(...r.results.map(x => h("tr", {},
+      h("td", {}, x.n),
+      h("td", {}, h("span", { class: "pill " + (x.status === 200 ? "ok" : x.status === 400 || x.status === 404 ? "warn" : "bad") }, x.status === 200 ? "answered" : x.status === 400 || x.status === 404 ? "no route" : "failed " + x.status)),
+      h("td", {}, x.server || "–"), h("td", {}, ms(x.latency_ms)), h("td", {}, x.attempts),
+      h("td", { class: "wrap mute" }, x.status === 200 ? x.summary : (x.error || x.summary)))));
+    $("xTable").classList.remove("hide");
+  } catch (e) { $("xSummary").replaceChildren(h("p", { class: "bad" }, e.message)); }
+  busy--; $("xGo").disabled = false;
+};
+
+// ---- changelog and update ----
+function changeItems(changes) {
+  return (changes || []).map(c => h("li", {}, h("b", {}, c.subject), " ", h("span", { class: "mute" }, `${c.commit} · ${when(c.date)}`),
+    c.details ? h("details", {}, h("summary", { class: "mute" }, "details"), h("pre", { class: "wrap", style: "white-space:pre-wrap" }, c.details)) : ""));
+}
+async function loadChanges() {
+  const d = await api("/changelog"), v = d.current || {};
+  const line = v.commit ? `Running ${v.commit} (${v.branch}) · ${v.subject} · ${when(v.date)}` : "Version unknown: not running from a git checkout (the NAS's console is a Docker image).";
+  $("sysVersion").textContent = line; $("clCurrent").textContent = line;
+  $("changelog").replaceChildren(...(d.entries.length ? d.entries.map(e => h("div", { class: "note" },
+    h("p", {}, h("b", { class: e.status === "failed" ? "bad" : "ok" }, e.status === "failed" ? "Update failed" : e.from ? `${e.from} → ${e.to}` : `Version ${e.to}`), " ",
+      h("span", { class: "mute" }, `${when(e.at)} · ${e.how}${e.by ? " by " + e.by : ""}`)),
+    e.error ? h("pre", { class: "wrap bad", style: "white-space:pre-wrap" }, e.error) : "",
+    e.steps && e.steps.length ? h("p", { class: "mute" }, e.steps.join(" · ")) : "",
+    e.changes && e.changes.length ? h("ul", {}, changeItems(e.changes)) : h("p", { class: "mute" }, e.status === "failed" ? "Nothing changed: the previous version kept running." : "No change details.")))
+    : [h("p", { class: "mute" }, "Nothing recorded yet.")]));
+}
+$("sysCheck").onclick = async () => {
+  $("sysNote").textContent = "Checking…"; $("sysGo").classList.add("hide"); $("sysWaiting").replaceChildren();
+  try {
+    const s = await api("/system");
+    $("sysWaiting").replaceChildren(...changeItems(s.waiting));
+    $("sysNote").textContent = s.updatable ? `${s.waiting.length} change(s) waiting.` : (s.reason || "Up to date.");
+    $("sysGo").classList.toggle("hide", !s.updatable);
+  } catch (e) { $("sysNote").textContent = "Could not check: " + e.message; }
+};
+$("sysGo").onclick = async () => {
+  if (!confirmIn("Update and restart now?")) return;
+  $("sysGo").disabled = true; busy++; $("sysNote").textContent = "Updating… (installing and checking the new version)";
+  try {
+    const r = await api("/system/update", { method: "POST" });
+    $("sysNote").textContent = `Updated ${r.from} → ${r.to}` + (r.scraper_restarted ? ", scraper restarted" : "") + ". Restarting the console…";
+    await new Promise(res => setTimeout(res, 3000));
+    for (let i = 0; i < 60; i++) {
+      try { if ((await fetch("/health", { cache: "no-store" })).ok) { location.reload(); return; } } catch (e) { /* still restarting */ }
+      await new Promise(res => setTimeout(res, 2000));
+    }
+    $("sysNote").textContent = "The console has not come back after 2 minutes: check console/deploy/mac/logs/console.log on the Mac mini.";
+  } catch (e) { $("sysNote").textContent = "Update failed, nothing changed: " + e.message; loadChanges().catch(() => {}); }
+  finally { busy--; $("sysGo").disabled = false; }
 };
 
 async function loadSettings() {

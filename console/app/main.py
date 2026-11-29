@@ -29,6 +29,11 @@ STATIC = Path(__file__).parent / "static"
 async def lifespan(_: FastAPI):
     get_settings()  # fail fast on bad configuration
     init_db()
+    try:  # the change log: an update made from the terminal is recorded here too
+        from . import system
+        system.note_startup()
+    except Exception:  # noqa: BLE001 - never a reason not to start
+        logging.getLogger("console").warning("the change log could not be written", exc_info=True)
     health.start()
     yield
     health.stop()

@@ -61,8 +61,9 @@ product to offer to other companies.
 | Request log | The newest 200 calls, or only the failures |
 | Apps | Create an app's key, change its limit, replace or revoke its key |
 | Servers | Add the scrapers with their keys, set the order (**Ask earlier**), time and rest, turn them on and off, end a rest, and **Test** one (its health and one route) |
-| Try it | One route through the service, exactly as an app's call goes |
+| Try it | One route through the service, exactly as an app's call goes; and a **stress test**: up to 100 routes at once (a different trip each, so the scraper's cache can't answer), with how many answered, with a road shape, the median, 9-in-10 and slowest times, by server, and each call |
 | Settings | The most time for one call, a new app's limit, how long the log is kept |
+| Changelog | Every version this console has run, and (owner and admins) **Update**: check for new versions and install them, as on get.ocr and get.ekyc |
 | Admins | Console users and their roles (owner, admin, developer, viewer) |
 | Audit | Every change, by whom; **Check it hasn't been changed** verifies the hash chain |
 
@@ -151,6 +152,16 @@ and uses GET.route's Cloudflare Tunnel; it needs no browser and little memory
 
 ## Check and update
 
+**From the console** (the Mac's): **Changelog › Check for updates**, then
+**Update and restart**. It fast-forwards the checkout (`~/traffic-scraper`,
+the console and the Mac's scraper together), reinstalls requirements that
+changed, checks that the new console and scraper code load (and goes back if
+not), restarts the scraper with launchd if its code changed (or
+`GM_SCRAPER_RESTART`, a command, if set), then restarts the console. An update
+made in the terminal (`git pull`) is recorded in the changelog too. The NAS's
+console is a Docker image: its page says to update with `docker compose`, as
+below.
+
 - From anywhere: `https://gmap2.getcdn.link/health` answers
   `{"status": "ok", "servers": 2, "servers_online": 2}`.
 - On the NAS: `sudo docker logs gmap-console 2>&1 | tail -20`.
@@ -199,7 +210,12 @@ They run against stand-in scrapers: forwarding with each scraper's own key,
 failover and resting (a busy 503 included), "no route" passed back, every
 scraper failing, the per-app limit, the server order, keys encrypted at rest,
 the request log keeping no places, sign-in and roles, the audit trail's
-tamper check, Try it, the server test and the health check.
+tamper check, Try it, the stress test (many at once, different trips, who
+may run it), the server test and the health check. `tests/test_system.py`
+updates a throwaway git checkout laid out like this repository: a console
+change, a scraper change (checked, then the scraper restarted), a broken
+console or scraper (rolled back), local changes (refused), an update from the
+terminal (recorded), a Docker console (told how) and who may update.
 
 ## Files
 
@@ -212,5 +228,6 @@ tamper check, Try it, the server test and the health check.
 | `app/routers/admin.py`, `app/routers/session.py` | The console's API and sign-in |
 | `app/auth.py`, `app/permissions.py` | Keys, passwords, sessions, roles |
 | `app/db.py`, `app/crypto.py`, `app/config.py` | Database, encryption, settings |
+| `app/system.py` | Check for updates, update (console and scraper), the changelog |
 | `app/static/admin.html` | The console |
 | `deploy/mac/` | The same console on the Mac mini: start script, launchd file, set-up |

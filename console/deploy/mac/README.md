@@ -154,10 +154,13 @@ hostname: only the two consoles do.
 - A fare in GET.ride shows in the Mac console's **Request log**
   (`gmap.getcdn.link/admin`), answered by the Mac scraper.
 - Logs: `~/traffic-scraper/console/deploy/mac/logs/console.log`.
-- Update:
+- Update: in the console, **Changelog › Check for updates › Update and
+  restart** (the owner and admins). It updates the console and the Mac's
+  scraper together, restarts both, and goes back if the new version doesn't
+  start. From the terminal instead:
 
   ```bash
-  cd ~/traffic-scraper && git pull && console/.venv/bin/pip install -q -r console/requirements.txt && launchctl kickstart -k gui/$(id -u)/com.getride.gmap-console
+  cd ~/traffic-scraper && git pull && console/.venv/bin/pip install -q -r console/requirements.txt && launchctl kickstart -k gui/$(id -u)/com.getride.gmap-console && launchctl kickstart -k gui/$(id -u)/my.getride.traffic-scraper
   ```
 
 - Back up `~/traffic-scraper/console/deploy/mac/data/` with `.env` next to
