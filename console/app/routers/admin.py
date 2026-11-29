@@ -1,8 +1,12 @@
 """The console's API (/admin/api). Every route checks the caller's permission."""
 from __future__ import annotations
 
+import math
+import random
+import re
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import urlencode, urlparse
 
@@ -319,6 +323,134 @@ def try_it(body: Try, ctx: Ctx = Depends(need("tests.run")), db: Session = Depen
     return {"status": r.status, "server": names.get(r.backend_id or "", None), "attempts": r.attempts,
             "latency_ms": int((time.monotonic() - started) * 1000), "summary": _route_summary(r.status, r.content),
             "error": r.error}
+
+
+# ---- stress test: many routes at once -------------------------------------------------------------
+
+def _shape_points(status: int, content: bytes) -> int:
+    """How many road-shape points the answer's route has (0 without one)."""
+    import json
+    if status != 200:
+        return 0
+    try:
+        routes = json.loads(content or b"{}").get("routes") or []
+        return len(routes[0].get("polyline") or []) if routes else 0
+    except (ValueError, AttributeError):
+        return 0
+
+
+STRESS_MAX = 100
+LATLNG = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
+
+
+class Stress(BaseModel):
+    origin: str = Field(min_length=3, max_length=200, alias="from")
+    to: str = Field(min_length=3, max_length=200)
+    calls: int = Field(ge=1, le=STRESS_MAX)
+    vary: bool = True       # a different trip per call, so the scraper's cache can't answer
+    spread_km: float = Field(default=3.0, ge=0.2, le=50)
+
+
+def _jitter(point: str, km: float, rnd: random.Random) -> str:
+    """A point up to [km] from `lat,lng` (a place name stays as it is)."""
+    m = LATLNG.match(point)
+    if not m:
+        return point
+    lat, lng = float(m.group(1)), float(m.group(2))
+    d, a = km * math.sqrt(rnd.random()), rnd.random() * 2 * math.pi
+    lat2 = lat + (d / 111.32) * math.cos(a)
+    lng2 = lng + (d / (111.32 * max(0.1, math.cos(math.radians(lat))))) * math.sin(a)
+    return f"{lat2:.5f},{lng2:.5f}"
+
+
+def stress_trips(body: Stress, seed: int | None = None) -> list[tuple[str, str]]:
+    rnd = random.Random(seed)
+    if not body.vary:
+        return [(body.origin, body.to)] * body.calls
+    return [(_jitter(body.origin, body.spread_km, rnd), _jitter(body.to, body.spread_km, rnd))
+            for _ in range(body.calls)]
+
+
+@router.post("/stress")
+def stress(body: Stress, ctx: Ctx = Depends(need("tests.stress")), db: Session = Depends(get_db)):
+    """[calls] routes sent at the same time through the service, exactly as apps' calls go (servers in
+    order, failover, rests), and how they came back. Each call is a real Google Maps lookup."""
+    trips = stress_trips(body)
+    names = {b.id: b.name for b in db.scalars(select(Backend))}
+
+    def one(i: int, trip: tuple[str, str]) -> dict:
+        t0 = time.monotonic()
+        r = proxy.forward("/routes/search?" + urlencode({"from": trip[0], "to": trip[1]}))
+        return {"n": i + 1, "from": trip[0], "to": trip[1], "status": r.status,
+                "server": names.get(r.backend_id or "", None), "attempts": r.attempts,
+                "latency_ms": int((time.monotonic() - t0) * 1000), "shape_points": _shape_points(r.status, r.content),
+                "summary": _route_summary(r.status, r.content), "error": r.error}
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=body.calls) as pool:
+        results = list(pool.map(lambda x: one(*x), enumerate(trips)))
+    wall_ms = int((time.monotonic() - started) * 1000)
+    ok = [r for r in results if r["status"] == 200]
+    ms = [r["latency_ms"] for r in ok]
+    by_server: dict[str, dict] = {}
+    for r in results:
+        d = by_server.setdefault(r["server"] or "(none)", {"server": r["server"] or "(none)", "calls": 0, "ok": 0})
+        d["calls"] += 1
+        d["ok"] += 1 if r["status"] == 200 else 0
+    summary = {
+        "calls": len(results), "answered": len(ok), "with_shape": sum(1 for r in ok if r["shape_points"]),
+        "no_route": sum(1 for r in results if r["status"] in (400, 404)),
+        "failed": sum(1 for r in results if r["status"] >= 500 or r["status"] == 429),
+        "p50_ms": _pct(ms, .5), "p90_ms": _pct(ms, .9), "max_ms": max(ms) if ms else None,
+        "wall_ms": wall_ms, "per_minute": round(len(ok) / (wall_ms / 60000)) if wall_ms and ok else 0,
+        "by_server": sorted(by_server.values(), key=lambda d: -d["calls"]),
+    }
+    audit(db, ctx.actor, "tests.stress", None,
+          f"{len(results)} at once ({'different trips' if body.vary else 'one trip'}): "
+          f"{len(ok)} answered ({summary['with_shape']} with a road shape), median {summary['p50_ms']} ms, "
+          f"{wall_ms} ms in all")
+    return {"summary": summary, "results": results}
+
+
+# ---- version, update, change log ----------------------------------------------------------------
+
+@router.get("/system")
+def system_status(ctx: Ctx = Depends(need("system.update"))):
+    """The running version and the changes waiting on the branch it follows."""
+    from .. import system
+    try:
+        return system.check()
+    except Exception as exc:  # noqa: BLE001 - e.g. no network to fetch
+        return {**system.version(), "updatable": False, "reason": str(exc)[:300], "waiting": []}
+
+
+@router.post("/system/update")
+def system_update(ctx: Ctx = Depends(need("system.update")), db: Session = Depends(get_db)):
+    """Bring in the latest version, check that it starts (and go back if it does not), restart the
+    scraper if its code changed, then restart the console."""
+    from .. import system
+    who = ctx.username or ctx.actor
+    try:
+        out = system.update()
+    except system.UpdateError as exc:
+        system.record({"status": "failed", "how": "console", "by": who, "from": system.version().get("commit"),
+                       "to": None, "error": str(exc)[:1000], "changes": []})
+        audit(db, ctx.actor, "system.update_failed", None, str(exc)[:200])
+        db.commit()
+        raise HTTPException(409, str(exc)[:1000]) from exc
+    system.record({"status": "updated", "how": "console", "by": who, "from": out["from"], "to": out["to"],
+                   "changes": out["applied"], "steps": out["steps"]})
+    audit(db, ctx.actor, "system.updated", None, f"{out['from']} -> {out['to']}")
+    db.commit()
+    system.restart_soon()
+    return {**out, "restarting": True}
+
+
+@router.get("/changelog")
+def change_log(ctx: Ctx = Depends(need("overview.view"))):
+    """Every version this console has run, newest first."""
+    from .. import system
+    return {"current": system.version(), "entries": system.changelog()}
 
 
 # ---- settings -----------------------------------------------------------------------------------
