@@ -148,10 +148,11 @@
 
   <section id="tab-try" class="tab hide">
     <div class="card"><h2>Try it</h2>
-      <p class="mute">One route through the service exactly as an app's call goes: servers in order, failover included. It makes one Google Maps lookup.</p>
+      <p class="mute">One route through the service exactly as an app's call goes: servers in order, failover included. It makes one Google Maps lookup. With a departure time (your browser's time zone), Google Maps answers with its "typically" range and prices on its estimate for that hour.</p>
       <div class="grid">
         <div><label for="tFrom">From (lat,lng or a place)</label><input id="tFrom" value="3.158,101.712"></div>
         <div><label for="tTo">To</label><input id="tTo" value="3.134,101.686"></div>
+        <div><label for="tDepart">Depart at (empty: now)</label><input id="tDepart" type="datetime-local"></div>
         <div><button class="btn primary" id="tGo" type="button">Find the route</button></div>
       </div>
       <div id="tOut" class="note hide"></div>
@@ -164,7 +165,7 @@
         <div><label style="display:flex;gap:8px;align-items:center"><input id="xVary" type="checkbox" checked style="width:auto"> A different trip each call</label></div>
         <div><button class="btn primary" id="xGo" type="button">Run</button></div>
       </div>
-      <p class="mute">Uses From and To above. With a different trip each call, both ends move by up to the spread (when they are lat,lng), so the scraper's 60-second cache can't answer for it.</p>
+      <p class="mute">Uses From, To and Depart at above. With a different trip each call, both ends move by up to the spread (when they are lat,lng), so the scraper's 60-second cache can't answer for it.</p>
       <div id="xSummary" class="hide"></div>
       <div class="scroll hide" id="xTable"><table><thead><tr><th>#</th><th>Result</th><th>Server</th><th>Time</th><th>Tries</th><th>Route</th></tr></thead><tbody id="xRows"></tbody></table></div>
     </div>
@@ -364,9 +365,10 @@ $("sSave").onclick = async () => {
   catch (e) { $("sTest").textContent = e.message; $("sTest").classList.remove("hide"); }
 };
 
+const departAt = () => $("tDepart").value ? new Date($("tDepart").value).toISOString() : null;
 $("tGo").onclick = async () => {
   $("tGo").disabled = true; $("tOut").textContent = "Asking…"; $("tOut").classList.remove("hide");
-  try { const r = await api("/try", { method: "POST", body: JSON.stringify({ from: $("tFrom").value, to: $("tTo").value }) });
+  try { const r = await api("/try", { method: "POST", body: JSON.stringify({ from: $("tFrom").value, to: $("tTo").value, depart_at: departAt() }) });
     $("tOut").replaceChildren(h("b", { class: r.status === 200 ? "ok" : "bad" }, r.status === 200 ? "Answered" : "No route"), ` by ${r.server || "no server"} in ${ms(r.latency_ms)}` + (r.attempts > 1 ? ` (${r.attempts} servers tried)` : "") + ": ", r.summary, r.error && r.status !== 200 ? h("div", { class: "mute" }, r.error) : "");
   } catch (e) { $("tOut").textContent = e.message; }
   $("tGo").disabled = false;
@@ -380,7 +382,7 @@ $("xGo").onclick = async () => {
   $("xSummary").classList.remove("hide"); $("xSummary").replaceChildren(h("p", { class: "mute" }, `Sending ${calls} at once…`));
   $("xTable").classList.add("hide");
   try {
-    const r = await api("/stress", { method: "POST", body: JSON.stringify({ from: $("tFrom").value, to: $("tTo").value, calls, vary: $("xVary").checked, spread_km: +$("xSpread").value || 3 }) });
+    const r = await api("/stress", { method: "POST", body: JSON.stringify({ from: $("tFrom").value, to: $("tTo").value, depart_at: departAt(), calls, vary: $("xVary").checked, spread_km: +$("xSpread").value || 3 }) });
     const s = r.summary, pct = s.calls ? Math.round(100 * s.answered / s.calls) : 0;
     $("xSummary").replaceChildren(
       h("div", { class: "stats" },

@@ -303,7 +303,9 @@ def _route_summary(status: int, content: bytes) -> str:
     km = (x.get("distance_meters") or 0) / 1000
     mins = round((x.get("duration_seconds") or 0) / 60)
     line = x.get("polyline") or []
-    return (f"{x.get('name') or 'route'}: {km:.1f} km, {mins} min" + (", tolls" if x.get("is_toll") else "")
+    span = x.get("duration_range") or {}
+    typical = f" (typically {span['label']})" if span.get("label") else ""
+    return (f"{x.get('name') or 'route'}: {km:.1f} km, {mins} min{typical}" + (", tolls" if x.get("is_toll") else "")
             + f", {len(line)} road-shape points")
 
 
@@ -312,13 +314,21 @@ def _route_summary(status: int, content: bytes) -> str:
 class Try(BaseModel):
     origin: str = Field(min_length=3, max_length=200, alias="from")
     to: str = Field(min_length=3, max_length=200)
+    depart_at: str | None = Field(default=None, max_length=40)  # ISO 8601: a planned trip
+
+
+def _query(origin: str, to: str, depart_at: str | None) -> str:
+    q = {"from": origin, "to": to}
+    if depart_at:
+        q["depart_at"] = depart_at
+    return "/routes/search?" + urlencode(q)
 
 
 @router.post("/try")
 def try_it(body: Try, ctx: Ctx = Depends(need("tests.run")), db: Session = Depends(get_db)):
     """One route through the service exactly as an app's call would go: servers in order, failover included."""
     started = time.monotonic()
-    r = proxy.forward("/routes/search?" + urlencode({"from": body.origin, "to": body.to}))
+    r = proxy.forward(_query(body.origin, body.to, body.depart_at))
     names = {b.id: b.name for b in db.scalars(select(Backend))}
     return {"status": r.status, "server": names.get(r.backend_id or "", None), "attempts": r.attempts,
             "latency_ms": int((time.monotonic() - started) * 1000), "summary": _route_summary(r.status, r.content),
@@ -348,6 +358,7 @@ class Stress(BaseModel):
     to: str = Field(min_length=3, max_length=200)
     calls: int = Field(ge=1, le=STRESS_MAX)
     vary: bool = True       # a different trip per call, so the scraper's cache can't answer
+    depart_at: str | None = Field(default=None, max_length=40)
     spread_km: float = Field(default=3.0, ge=0.2, le=50)
 
 
@@ -380,7 +391,7 @@ def stress(body: Stress, ctx: Ctx = Depends(need("tests.stress")), db: Session =
 
     def one(i: int, trip: tuple[str, str]) -> dict:
         t0 = time.monotonic()
-        r = proxy.forward("/routes/search?" + urlencode({"from": trip[0], "to": trip[1]}))
+        r = proxy.forward(_query(trip[0], trip[1], body.depart_at))
         return {"n": i + 1, "from": trip[0], "to": trip[1], "status": r.status,
                 "server": names.get(r.backend_id or "", None), "attempts": r.attempts,
                 "latency_ms": int((time.monotonic() - t0) * 1000), "shape_points": _shape_points(r.status, r.content),
