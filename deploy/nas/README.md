@@ -73,8 +73,18 @@ Differences from GET.route:
 
 - **Time is in whole minutes** (Google shows minutes), so `duration_seconds`
   is always a multiple of 60.
-- **No planned trips.** `depart_at` and `arrive_at` are refused with a 400;
-  it always uses the traffic right now.
+- **Planned trips.** `depart_at` or `arrive_at` (ISO 8601, UTC when no
+  zone, as on GET.route; not in the past, at most 30 days ahead) asks Google
+  Maps for that time of day, e.g. `&depart_at=2026-12-01T18:00+08:00`. Google
+  answers with a range ("typically 28 min to 1 hr 10 min") and its own
+  estimate for that hour. `duration_seconds` is Google's estimate
+  (`PRICE_ON=estimate`; or `low`, `middle`, `high` of the range), and
+  `duration_range` has them all:
+  `{"typical_seconds": 2700, "low_seconds": 1680, "high_seconds": 4200,
+  "no_traffic_seconds": 1474, "label": "28 min to 1 hr 10 min", "basis": "estimate"}`.
+  Google reads the time as the local clock time where the trip is, so the
+  scraper converts it to `TIME_ZONE` (default `Asia/Kuala_Lumpur`).
+  `traffic_status` says "Arrive around 7:10 PM" (or "Leave around …").
 - **A pool of Chrome windows.** Each window answers one lookup at a time;
   several windows answer at once (see "How many windows" below). A lookup
   that finds every window busy waits up to 1 s (`WAIT_FOR_CHROME`), then

@@ -22,6 +22,12 @@ environment variable; the defaults work out of the box.
     POLYLINE_TOLERANCE  the answer's road shape (polyline) drops points within
                    this many metres of a straight line, to keep the answer
                    small (default 5; 0 = every point Google sends)
+    TIME_ZONE      the trips' local time zone, for depart_at / arrive_at
+                   (default Asia/Kuala_Lumpur): Google reads a planned time
+                   as the local clock time where the trip is
+    PRICE_ON       which of a planned trip's times is duration_seconds:
+                   estimate (Google's estimate for that hour, the default),
+                   low or high (the ends of its "typically" range), middle
     DEBUG_DIR      when a page fails to load, save a screenshot, its HTML and
                    a summary here (default: debug; empty = don't save)
 """
@@ -35,6 +41,10 @@ WARM_WINDOWS = int(os.environ.get("WARM_WINDOWS", "0"))
 HEADLESS = os.environ.get("HEADLESS", "1") != "0"
 WARM_ON_START = os.environ.get("WARM_ON_START", "0") == "1"
 POLYLINE_TOLERANCE = float(os.environ.get("POLYLINE_TOLERANCE", "5"))
+TIME_ZONE = os.environ.get("TIME_ZONE", "Asia/Kuala_Lumpur")
+PRICE_ON = os.environ.get("PRICE_ON", "estimate").strip().lower()
+if PRICE_ON not in ("estimate", "low", "middle", "high"):
+    raise SystemExit(f"PRICE_ON must be estimate, low, middle or high (not {PRICE_ON!r})")
 os.environ.setdefault("DEBUG_DIR", "debug")  # read by TrafficScraper.save_debug
 
 # How long a query waits for a free Chrome window when all are busy. GET.ride

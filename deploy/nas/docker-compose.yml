@@ -43,6 +43,10 @@ services:
       WAIT_FOR_CHROME: ${WAIT_FOR_CHROME:-1}
       # The road shape drops points within this many metres of a straight line.
       POLYLINE_TOLERANCE: ${POLYLINE_TOLERANCE:-5}
+      # Planned trips (depart_at / arrive_at): the trips' local time zone, and
+      # which time is duration_seconds (estimate, low, middle or high).
+      TIME_ZONE: ${TIME_ZONE:-Asia/Kuala_Lumpur}
+      PRICE_ON: ${PRICE_ON:-estimate}
     expose:
       - "8000"
     # On the office network and Tailscale too, for the Google Maps console on

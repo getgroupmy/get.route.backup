@@ -61,7 +61,7 @@ product to offer to other companies.
 | Request log | The newest 200 calls, or only the failures |
 | Apps | Create an app's key, change its limit, replace or revoke its key |
 | Servers | Add the scrapers with their keys, set the order (**Ask earlier**), time and rest, turn them on and off, end a rest, and **Test** one (its health and one route) |
-| Try it | One route through the service, exactly as an app's call goes; and a **stress test**: up to 100 routes at once (a different trip each, so the scraper's cache can't answer), with how many answered, with a road shape, the median, 9-in-10 and slowest times, by server, and each call |
+| Try it | One route through the service, exactly as an app's call goes, now or at a **departure time** (a planned trip: Google's "typically" range and its estimate); and a **stress test**: up to 100 routes at once (a different trip each, so the scraper's cache can't answer), with how many answered, with a road shape, the median, 9-in-10 and slowest times, by server, and each call |
 | Settings | The most time for one call, a new app's limit, how long the log is kept |
 | Changelog | Every version this console has run, and (owner and admins) **Update**: check for new versions and install them, as on get.ocr and get.ekyc |
 | Admins | Console users and their roles (owner, admin, developer, viewer) |

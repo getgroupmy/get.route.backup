@@ -22,6 +22,10 @@ ROUTE_PATTERN = re.compile(
 TRIP_PATTERN = re.compile(
     r'(?<![\w/])(?:(\d+)\s*hr)?\s*(?:(\d+)\s*min)?\s+([\d.,]+)\s*(km|m)\b'
 )
+# A planned trip (depart_at / arrive_at) shows a range instead of one time:
+# "typically 12–24 min" or "typically 28 min to 1 hr 10 min".
+RANGE_PATTERN = re.compile(r'typically\s+(.+?)\s*(?:–|—|-|\bto\b)\s*(.+?)(?=\s+(?:Arrive|Leave)\b|\s+[\d.,]+\s*(?:km|m)\b|$)')
+DISTANCE_PATTERN = re.compile(r'(?<![\w/:.,])(\d[\d.,]*)\s*(km|m)\b')
 READY_TEXT = "Directions from"        # the "Details" view of a route
 TRIP_MARKER = 'data-trip-index="0"'   # the list of routes; trip 0 is Google's pick
 NO_ROUTE_TEXTS = ("could not calculate driving directions", "can't find a way there")
@@ -209,16 +213,37 @@ def directions_rpc(driver, page_source=None):
     return _rpc_from_log(driver) or _rpc_by_fetch(driver, page_source)
 
 
+def typical_times(head):
+    """A planned trip's times from a route summary (data[0][1][i][0]), or None:
+    {"typical_seconds": Google's estimate for that hour, "low_seconds",
+    "high_seconds": the "typically" range, "no_traffic_seconds", "label"}.
+
+    head[10][0] is [seconds, "45 min"], Google's estimate; head[10][3] the
+    time with no traffic; head[10][4] [low, high, "28 min to 1 hr 10 min"]."""
+    try:
+        block = head[10]
+        low, high, text = block[4][0], block[4][1], block[4][2]
+        estimate = block[0][0]
+        if not all(isinstance(v, (int, float)) for v in (low, high, estimate)) or not 0 < low <= high:
+            return None
+        no_traffic = block[3][0] if isinstance(block[3], list) and isinstance(block[3][0], (int, float)) else None
+        return {"typical_seconds": int(estimate), "low_seconds": int(low), "high_seconds": int(high),
+                "no_traffic_seconds": int(no_traffic) if no_traffic else None, "label": str(text)}
+    except (IndexError, TypeError, KeyError):
+        return None
+
+
 def route_lines(rpc_body):
     """Every route in a directions download: [{"name", "distance_meters",
-    "duration_seconds", "polyline": [{"lat", "lng"}, ...]}]. [] when the
-    answer can't be read (Google doesn't document it, so it may change).
+    "duration_seconds", "polyline": [{"lat", "lng"}, ...], "typical": … or
+    None}]. [] when the answer can't be read (Google doesn't document it, so
+    it may change).
 
     The answer is JSON after a ")]}'" line. data[0][1][i][0] is route i's
     summary: [_, name, [meters, "6.6 km"], [seconds, "15 min"]], the
-    seconds without traffic. data[0][7][i] is its road shape: [0] latitudes
-    and [1] longitudes in 1e-7 degrees, each after the first a change from
-    the one before."""
+    seconds without traffic; for a planned trip also its range (typical_times).
+    data[0][7][i] is its road shape: [0] latitudes and [1] longitudes in 1e-7
+    degrees, each after the first a change from the one before."""
     try:
         data = json.loads(rpc_body[rpc_body.index("\n") + 1:] if rpc_body.startswith(")]}'") else rpc_body)
         summaries, shapes = data[0][1], data[0][7]
@@ -236,18 +261,26 @@ def route_lines(rpc_body):
             if len(line) < 2:
                 continue
             routes.append({"name": head[1], "distance_meters": int(head[2][0]),
-                           "duration_seconds": int(head[3][0]), "polyline": line})
+                           "duration_seconds": int(head[3][0]), "polyline": line,
+                           "typical": typical_times(head)})
         except Exception:
             continue
     return routes
 
 
 def route_line(rpc_body, found):
-    """The road shape of the route parse_route_page() found (its distance in
-    km and its "via" road), from the page's directions download; None when
-    no route there matches. The page shows distances rounded ("11.3 km"),
-    so a route within 100 m or 1.5 % counts; the one named like the page's
-    "via" road wins, then the closest."""
+    """The road shape of the route parse_route_page() found; None when no
+    route in the download matches (see route_match)."""
+    match = route_match(rpc_body, found)
+    return match["polyline"] if match else None
+
+
+def route_match(rpc_body, found):
+    """The route parse_route_page() found (its distance in km and its "via"
+    road), from the page's directions download, or None when none matches.
+    The page shows distances rounded ("11.3 km"), so a route within 100 m or
+    1.5 % counts; the one named like the page's "via" road wins, then the
+    closest."""
     if not rpc_body or not found or found.get("distance") is None:
         return None
     meters = found["distance"] * 1000
@@ -258,7 +291,7 @@ def route_line(rpc_body, found):
     via = (found.get("via") or "").strip().lower()
     near.sort(key=lambda r: (not via or (r["name"] or "").strip().lower() != via,
                              abs(r["distance_meters"] - meters)))
-    return near[0]["polyline"]
+    return near[0]
 
 
 def simplify_line(line, meters=5):
@@ -370,23 +403,62 @@ def _parse_details(section, label):
     }
 
 
+def duration_minutes(text, unit_hint=None):
+    """ "1 hr 10 min" -> 70, "24 min" -> 24, "1 hr" -> 60; a bare number ("12"
+    in "12–24 min") takes the other end's unit. None when there is no number."""
+    hr = re.search(r'(\d+)\s*hr', text)
+    mn = re.search(r'(\d+)\s*min', text)
+    if hr or mn:
+        return int(hr.group(1) if hr else 0) * 60 + int(mn.group(1) if mn else 0)
+    bare = re.fullmatch(r'\s*(\d+)\s*', text)
+    if bare:
+        return int(bare.group(1)) * (60 if unit_hint == "hr" else 1)
+    return None
+
+
+def parse_range(text):
+    """ "typically 12–24 min …" -> (12, 24) in minutes, or None."""
+    m = RANGE_PATTERN.search(text)
+    if not m:
+        return None
+    left, right = m.group(1), m.group(2)
+    high = duration_minutes(right)
+    unit = "hr" if re.fullmatch(r'\s*\d+\s*hr\s*', right) else "min"
+    low = duration_minutes(left, unit)
+    if low is None or high is None or high < low:
+        return None
+    return low, high
+
+
 def _parse_trip(trip, label):
     """One entry of the list of routes, e.g. "14 min 7.8 km via Sir Donald
-    Bradman Dr/A6 Fastest route, the usual traffic"."""
+    Bradman Dr/A6 Fastest route, the usual traffic", or for a planned trip
+    "typically 12–24 min Arrive around 8:24 AM 7.4 km via Route 2" (then
+    "time" is the middle of the range, and "range" the range)."""
     trip_text = trip.get_text(" ", strip=True)
-    match = next((m for m in TRIP_PATTERN.finditer(trip_text)
-                  if m.group(1) or m.group(2)), None)
-    if match is None:
-        raise ValueError(f"Could not find route time/distance for {label}")
     lines = [" ".join(el.get_text(" ", strip=True).split()) for el in trip.find_all(True)
              if not el.find(True) and el.get_text(strip=True)]
     via = next((l[4:] for l in lines if l.startswith("via ")), None)
     traffic = next((l for l in lines if "traffic" in l.lower()), None)
+    has_tolls = bool(re.search(r'\btolls?\b', trip_text, re.I))
+    span = parse_range(trip_text) if "typically" in trip_text else None
+    if span:
+        dist = DISTANCE_PATTERN.search(trip_text[trip_text.index("typically"):])
+        if dist is None:
+            raise ValueError(f"Could not find route distance for {label}")
+        timing = next((l for l in lines if l.startswith(("Arrive around", "Leave around"))), None)
+        return {"time": round((span[0] + span[1]) / 2), "range": span,
+                "distance": _distance_km(dist.group(1), dist.group(2)), "via": via,
+                "has_tolls": has_tolls, "traffic": timing or traffic}
+    match = next((m for m in TRIP_PATTERN.finditer(trip_text)
+                  if m.group(1) or m.group(2)), None)
+    if match is None:
+        raise ValueError(f"Could not find route time/distance for {label}")
     return {
         "time": int(match.group(1) or 0) * 60 + int(match.group(2) or 0),
         "distance": _distance_km(match.group(3), match.group(4)),
         "via": via,
-        "has_tolls": bool(re.search(r'\btolls?\b', trip_text, re.I)),
+        "has_tolls": has_tolls,
         "traffic": traffic,
     }
 

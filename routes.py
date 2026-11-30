@@ -1,6 +1,8 @@
 """The traffic API, shaped like GET.route's so a caller can use either.
 
     GET  /routes/search?from=LAT,LNG&to=LAT,LNG   live drive time and distance
+    GET  /routes/search?from=…&to=…&depart_at=2026-12-01T08:00+08:00   a planned trip
+    GET  /routes/search?from=…&to=…&arrive_at=…                       arrive by
     GET  /routes/search?url=<Google Maps directions URL>
     POST /warm                                      open Chrome ahead of traffic
     GET  /health                                    always open
@@ -14,7 +16,14 @@ The answer has GET.route's /routes/search fields. Google Maps gives one route
 (`polyline`: [{lat, lng}, ...] from start to end, thinned to POLYLINE_TOLERANCE
 metres; null when it can't be read) and no jams or
 toll prices; those fields are present but empty.
+
+A planned trip (`depart_at` or `arrive_at`, ISO 8601, UTC when no zone, as on
+GET.route; not in the past, at most 30 days ahead) is asked for at that time
+of day: Google Maps answers with a range ("typically 28 min to 1 hr 10 min")
+and its own estimate for that hour. `duration_seconds` is the one set by
+PRICE_ON (default: Google's estimate), and `duration_range` has them all.
 """
+import calendar
 import datetime
 import hmac
 import json
@@ -27,12 +36,14 @@ from bottle import HTTPResponse, hook, request, response, route
 
 import config
 from browser_client import BusyError, chrome
-from TrafficScraper import NoRouteError, parse_route_page, route_line, simplify_line
+from zoneinfo import ZoneInfo
+
+from TrafficScraper import NoRouteError, parse_route_page, route_match, simplify_line
 
 OPEN_PATHS = {"/", "/health"}
 GOOGLE_HOSTS = {"www.google.com", "google.com", "maps.google.com"}
 LATLNG = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
-UNSUPPORTED = ("depart_at", "arrive_at")
+PLAN_WINDOW_DAYS = 30    # as on GET.route
 
 _cache, _cache_lock = {}, threading.Lock()
 _recent = {"last_ok_at": None, "last_error_at": None, "last_error": None}
@@ -72,13 +83,63 @@ def _point(value):
     return value, {"lat": None, "lng": None, "place": {"name": value}}
 
 
+def _when(text):
+    """ISO 8601 -> an aware datetime (UTC when no zone), as GET.route reads it."""
+    t = text.replace(" ", "T")
+    if t.endswith("Z"):
+        t = t[:-1] + "+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(t)
+    except ValueError:
+        raise ValueError("Must be an ISO 8601 date-time (2026-11-08T17:30 or 2026-11-08T17:30:00Z).")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if dt < now - datetime.timedelta(hours=1):
+        raise ValueError("Must not be in the past.")
+    if dt > now + datetime.timedelta(days=PLAN_WINDOW_DAYS):
+        raise ValueError(f"Must be within the next {PLAN_WINDOW_DAYS} days.")
+    return dt
+
+
+def plan_param(dt, arrive=False, tz=None):
+    """A planned time as Google Maps' directions link takes it: the trip's
+    local clock time (TIME_ZONE) written as if it were UTC, in seconds.
+    Google reads it as the local time where the trip is, whatever the
+    browser's own time zone."""
+    local = dt.astimezone(ZoneInfo(tz or config.TIME_ZONE)).replace(tzinfo=None)
+    return f"!4m6!4m5!2m3!6e{1 if arrive else 0}!7e2!8j{calendar.timegm(local.timetuple())}"
+
+
+def pick_duration(times, basis=None):
+    """The seconds to price on from a planned trip's times: Google's estimate
+    for that hour (default), the low or high end of its "typically" range, or
+    the middle of it."""
+    basis = basis or config.PRICE_ON
+    if basis == "low":
+        return times["low_seconds"]
+    if basis == "high":
+        return times["high_seconds"]
+    if basis == "middle":
+        return round((times["low_seconds"] + times["high_seconds"]) / 2)
+    return times["typical_seconds"]
+
+
 def _params():
     """Validate the query like GET.route does: (params, None) or (None, 400 body)."""
     q = {k: " ".join((request.query.getunicode(k) or "").split()) for k in request.query.keys()}
     errors = {}
-    for name in UNSUPPORTED:
-        if q.get(name):
-            errors[name] = ["Not supported by the Google Maps scraper; it always uses the current traffic."]
+    plan = None
+    if q.get("depart_at") and q.get("arrive_at"):
+        errors["arrive_at"] = ["Give depart_at or arrive_at, not both."]
+    for name in ("depart_at", "arrive_at"):
+        if q.get(name) and "arrive_at" not in errors:
+            try:
+                plan = (name, _when(q[name]))
+            except ValueError as e:
+                errors[name] = [str(e)]
+            if q.get("url"):
+                errors[name] = ["Give from and to with a planned time, not url."]
     if q.get("url"):
         parsed = urlparse(q["url"])
         if parsed.scheme != "https" or parsed.hostname not in GOOGLE_HOSTS or not parsed.path.startswith("/maps/dir"):
@@ -100,8 +161,10 @@ def _params():
         flat = "; ".join(f"{k}: {' '.join(v)}" for k, v in errors.items())
         return None, {"error": f"Invalid parameters: {flat}", "errors": errors}
     if "url" not in trip:
+        data = (plan_param(plan[1], arrive=plan[0] == "arrive_at") if plan else "!4m2!4m1") + "!3e0"
         trip["url"] = ("https://www.google.com/maps/dir/" + quote(trip["from_text"], safe=",")
-                       + "/" + quote(trip["to_text"], safe=",") + "/data=!4m2!4m1!3e0?hl=en")
+                       + "/" + quote(trip["to_text"], safe=",") + "/data=" + data + "?hl=en")
+    trip["plan"] = plan
     return trip, None
 
 
@@ -114,17 +177,30 @@ def _search(trip):
         return json.loads(hit[1])
     page, rpc = chrome.fetch(trip["url"], label="the trip", wait_for_turn=config.WAIT_FOR_CHROME, with_rpc=True)
     found = parse_route_page(page, "the trip")
-    line = simplify_line(route_line(rpc, found), config.POLYLINE_TOLERANCE)
+    match = route_match(rpc, found)
+    line = simplify_line(match["polyline"] if match else None, config.POLYLINE_TOLERANCE)
+    plan = trip.get("plan")
+    duration, times = found["time"] * 60, None
+    if plan:
+        times = match["typical"] if match and match.get("typical") else None
+        if times is None and found.get("range"):  # the page's range when Google's numbers can't be read
+            low, high = found["range"][0] * 60, found["range"][1] * 60
+            times = {"typical_seconds": round((low + high) / 2), "low_seconds": low, "high_seconds": high,
+                     "no_traffic_seconds": None, "label": None, "from_page": True}
+        if times:
+            duration = pick_duration(times)
+            times = {**times, "basis": config.PRICE_ON}
     result = {
         "from": trip["from"],
         "to": trip["to"],
         "region": None,
-        "depart_at": None,
-        "arrive_at": None,
+        "depart_at": _iso(plan[1].timestamp()) if plan and plan[0] == "depart_at" else None,
+        "arrive_at": _iso(plan[1].timestamp()) if plan and plan[0] == "arrive_at" else None,
         "count": 1,
         "routes": [{
             "name": found["via"],
-            "duration_seconds": found["time"] * 60,
+            "duration_seconds": duration,
+            "duration_range": times,
             "distance_meters": round(found["distance"] * 1000),
             "is_fastest": True,
             "is_toll": found["has_tolls"],

@@ -180,3 +180,18 @@ def test_a_developer_can_try_but_not_stress(env):
            headers=ADMIN)
     c.post("/admin/session/login", json={"username": "dev", "password": "a-long-password"})
     assert c.post("/admin/api/stress", json={"from": "3.1,101.7", "to": "3.2,101.6", "calls": 2}).status_code == 403
+
+
+def test_try_and_stress_pass_a_departure_time_through(env):
+    from tests.conftest import add_server
+    c, fake = env
+    add_server(c, "Mac mini", "mac")
+    at = "2026-12-01T00:00:00.000Z"
+    assert c.post("/admin/api/try", json={"from": "3.158,101.712", "to": "3.134,101.686", "depart_at": at},
+                  headers=ADMIN).json()["status"] == 200
+    assert fake.calls[-1].url.params["depart_at"] == at
+    c.post("/admin/api/stress", json={"from": "3.158,101.712", "to": "3.134,101.686", "calls": 2, "depart_at": at},
+           headers=ADMIN)
+    assert fake.calls[-1].url.params["depart_at"] == at
+    c.post("/admin/api/try", json={"from": "3.158,101.712", "to": "3.134,101.686"}, headers=ADMIN)
+    assert "depart_at" not in fake.calls[-1].url.params
