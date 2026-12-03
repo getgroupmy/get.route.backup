@@ -150,3 +150,17 @@ then restart (`launchctl kickstart -k gui/$(id -u)/my.getride.traffic-scraper`).
   Maps requests that address makes.
 - The Mac and the NAS scrapers each have their own key. Each is only in its
   `.env` file and in the two consoles' server lists.
+
+## Map data (get.map)
+
+Every answer is also sent to get.map, the map database on the Mac mini (getgroupmy/get.map), in the
+background. It never slows or changes an answer. Set in `.env`:
+
+```
+GETMAP_URL=http://MAC_MINI_IP:8600     # on the Mac mini itself: http://localhost:8600
+GETMAP_KEY=<CAPTURE_API_KEY from the Mac mini's ~/getmap/getmap.env>
+```
+
+Then restart. While get.map can't be reached, answers wait in `getmap-spool/` (up to `GETMAP_SPOOL_MB`,
+1 GB) and are sent once it is back. `/health` with the key shows `getmap`: `enabled`, `sent`, `spooled`,
+`dropped` and `last_error`. Empty `GETMAP_URL` turns it off.

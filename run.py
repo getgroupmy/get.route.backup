@@ -12,7 +12,12 @@ import bottle
 from cheroot import wsgi
 
 import config
+import getmap_capture
 import routes  # noqa: F401  (mounts the routes on bottle's default app)
+
+# Every answer is also sent to get.map, the map database on the Mac mini, in the
+# background (GETMAP_URL / GETMAP_KEY; off without GETMAP_URL). See getmap_capture.py.
+getmap_capture.install_bottle(source="get_route_backup")
 
 
 def main():

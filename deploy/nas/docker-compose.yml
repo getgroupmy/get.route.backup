@@ -47,6 +47,12 @@ services:
       # which time is duration_seconds (estimate, low, middle or high).
       TIME_ZONE: ${TIME_ZONE:-Asia/Kuala_Lumpur}
       PRICE_ON: ${PRICE_ON:-estimate}
+      # get.map, the map database on the Mac mini: every answer is sent there.
+      # While it can't be reached, answers wait in ./getmap-spool on the NAS.
+      GETMAP_URL: ${GETMAP_URL:-}
+      GETMAP_KEY: ${GETMAP_KEY:-}
+      GETMAP_SPOOL_DIR: /getmap-spool
+      GETMAP_SPOOL_MB: ${GETMAP_SPOOL_MB:-1024}
     expose:
       - "8000"
     # On the office network and Tailscale too, for the Google Maps console on
@@ -57,6 +63,8 @@ services:
     volumes:
       # Pages Chrome saw when a query failed (see README.md).
       - ./debug:/app/debug
+      # Answers waiting for get.map while the Mac mini can't be reached.
+      - ./getmap-spool:/getmap-spool
     networks:
       - default
       - get-route

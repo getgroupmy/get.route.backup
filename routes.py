@@ -35,6 +35,7 @@ from urllib.parse import quote, urlparse
 from bottle import HTTPResponse, hook, request, response, route
 
 import config
+import getmap_capture
 from browser_client import BusyError, chrome
 from zoneinfo import ZoneInfo
 
@@ -270,6 +271,7 @@ def health():
         out["google"] = recent
         out["waze"] = recent  # same block under GET.route's name, for callers that read it
         out["chrome"] = chrome.status()
+        out["getmap"] = getmap_capture.status()
     return json_response(out)
 
 
