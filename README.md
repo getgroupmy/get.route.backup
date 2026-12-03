@@ -127,8 +127,11 @@ The scraper on the Mac mini (natively, not in Docker): [deploy/mac/README.md](de
 - **Failures heal themselves.** If Chrome crashes or a page fails to load,
   the window is closed and the next query opens a fresh one. Docker restarts
   the container if the API itself stops.
-- **Health:** `/health` is always open. With the key it also shows the last
-  success, the last error and the Chrome windows. On the NAS:
+- **Health:** `/health` is always open and names the service, so an
+  installer can tell it apart from GET.route and the others:
+  `{"status": "ok", "service": "get.route.backup", "component": "scraper", ...}`.
+  With the key it also shows the last success, the last error and the Chrome
+  windows. On the NAS:
 
   ```bash
   curl -s -H "X-Route-Key: $ROUTE_API_KEY" http://127.0.0.1:8301/health

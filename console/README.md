@@ -46,7 +46,8 @@ product to offer to other companies.
 - **Health every minute.** Each scraper's `/health` with its key: online, or
   offline with the reason (unreachable, key refused, Google Maps failing on
   it).
-- **`/health`** is open; with an app's key it adds when the service last
+- **`/health`** is open and names the service
+  (`"service": "get.route.backup", "component": "console"`); with an app's key it adds when the service last
   answered and last failed (`google`, and the same block as `waze`, which
   GET.ride's minute-by-minute check reads) and each scraper's state.
 - **Request log** of every call: which app, which endpoint, which scraper
