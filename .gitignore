@@ -30,5 +30,9 @@ Thumbs.db
 # ...but keep the NAS mount folder, which Synology's Docker won't create itself
 !deploy/nas/debug/.gitkeep
 
+# Captures waiting for get.map (the NAS mount folder itself is kept)
+**/getmap-spool/*
+!deploy/nas/getmap-spool/.gitkeep
+
 # The Mac service log (deploy/mac/install.sh)
 deploy/mac/logs/

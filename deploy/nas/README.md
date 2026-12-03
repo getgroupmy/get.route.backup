@@ -298,3 +298,17 @@ curl "http://localhost:8000/routes/search?from=-34.9285,138.6007&to=-34.9462,138
 
 Without `ROUTE_API_KEY` set, the API is open; that's fine on your own
 computer, never behind a public tunnel.
+
+## Map data (get.map)
+
+Every answer is also sent to get.map, the map database on the Mac mini (getgroupmy/get.map), in the
+background. It never slows or changes an answer. Set in `.env`:
+
+```
+GETMAP_URL=http://MAC_MINI_IP:8600     # on the Mac mini itself: http://localhost:8600
+GETMAP_KEY=<CAPTURE_API_KEY from the Mac mini's ~/getmap/getmap.env>
+```
+
+Then restart. While get.map can't be reached, answers wait in `getmap-spool/` (up to `GETMAP_SPOOL_MB`,
+1 GB) and are sent once it is back. `/health` with the key shows `getmap`: `enabled`, `sent`, `spooled`,
+`dropped` and `last_error`. Empty `GETMAP_URL` turns it off.

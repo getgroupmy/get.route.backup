@@ -26,7 +26,7 @@ RUN "$CHROMEDRIVER_PATH" --version
 
 RUN mkdir -p /app
 WORKDIR /app
-COPY TrafficScraper.py browser_client.py config.py routes.py run.py ./
+COPY TrafficScraper.py browser_client.py config.py getmap_capture.py routes.py run.py ./
 
 EXPOSE 8000
 CMD ["python", "run.py"]
