@@ -12,6 +12,7 @@ def test_health_is_open_and_says_more_with_a_key(env):
     add_server(c, "Mac mini", "mac")
     r = c.get("/health")
     assert r.status_code == 200 and r.json()["servers"] == 1 and "google" not in r.json() and "waze" not in r.json()
+    assert (r.json()["service"], r.json()["component"]) == ("get.route.backup", "console"), "named without a key"
     key = add_app(c)["api_key"]
     r = c.get("/health", headers={"X-Route-Key": key}).json()
     assert set(r["google"]) == {"last_ok_at", "last_error_at", "last_error"}

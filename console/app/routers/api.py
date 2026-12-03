@@ -81,7 +81,9 @@ def health(request: Request) -> Response:
     with session_scope() as db:
         servers = list(db.scalars(select(Backend).where(Backend.enabled.is_(True)).order_by(Backend.position)))
         n_online = sum(1 for b in servers if b.health_state != "offline")
-    out: dict = {"status": "ok" if n_online else "degraded", "servers": len(servers), "servers_online": n_online}
+    # Names the service, so an installer can tell it apart from GET.route's console and the others.
+    out: dict = {"status": "ok" if n_online else "degraded", "service": "get.route.backup", "component": "console",
+                 "servers": len(servers), "servers_online": n_online}
     if client_for_key(key_from(request)) is not None:
         st = dict(proxy.status)
         recent = {"last_ok_at": iso(st["last_ok_at"]), "last_error_at": iso(st["last_error_at"]),

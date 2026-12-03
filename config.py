@@ -41,6 +41,10 @@ WARM_WINDOWS = int(os.environ.get("WARM_WINDOWS", "0"))
 HEADLESS = os.environ.get("HEADLESS", "1") != "0"
 WARM_ON_START = os.environ.get("WARM_ON_START", "0") == "1"
 POLYLINE_TOLERANCE = float(os.environ.get("POLYLINE_TOLERANCE", "5"))
+# Named in /health so an installer (or a person) can tell this service apart
+# from GET.route and the others: {"service": "get.route.backup", "component": "scraper"}.
+SERVICE = "get.route.backup"
+
 TIME_ZONE = os.environ.get("TIME_ZONE", "Asia/Kuala_Lumpur")
 PRICE_ON = os.environ.get("PRICE_ON", "estimate").strip().lower()
 if PRICE_ON not in ("estimate", "low", "middle", "high"):

@@ -257,9 +257,11 @@ def warm():
 
 
 def health():
-    """Always open. With the right X-Route-Key (or no key configured) it also
-    says how the latest scrapes went and whether Chrome is open."""
-    out = {"status": "ok", "endpoints": ["/routes/search"]}
+    """Always open, and names the service ("get.route.backup", the scraper)
+    so an installer can tell it apart. With the right X-Route-Key (or no key
+    configured) it also says how the latest scrapes went and whether Chrome
+    is open."""
+    out = {"status": "ok", "service": config.SERVICE, "component": "scraper", "endpoints": ["/routes/search"]}
     expected = config.route_api_key()
     given = request.get_header("X-Route-Key") or ""
     if not expected or hmac.compare_digest(given.encode(), expected.encode()):
