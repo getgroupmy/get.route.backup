@@ -39,7 +39,7 @@ import getmap_capture
 from browser_client import BusyError, chrome
 from zoneinfo import ZoneInfo
 
-from TrafficScraper import NoRouteError, parse_route_page, route_match, simplify_line
+from TrafficScraper import NoRouteError, parse_route_page, route_match, save_unreadable, simplify_line
 
 OPEN_PATHS = {"/", "/health"}
 GOOGLE_HOSTS = {"www.google.com", "google.com", "maps.google.com"}
@@ -47,7 +47,12 @@ LATLNG = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
 PLAN_WINDOW_DAYS = 30    # as on GET.route
 
 _cache, _cache_lock = {}, threading.Lock()
-_recent = {"last_ok_at": None, "last_error_at": None, "last_error": None}
+_recent = {"last_ok_at": None, "last_error_at": None, "last_error": None,
+           "unreadable_in_a_row": 0, "last_unreadable_at": None, "last_unreadable": None}
+
+
+class UnreadableError(Exception):
+    """The page loaded but its route couldn't be read: this trip, not (yet) the scraper."""
 
 
 @hook("before_request")
@@ -177,7 +182,13 @@ def _search(trip):
     if hit and config.CACHE_SECONDS > 0 and now - hit[0] < config.CACHE_SECONDS:
         return json.loads(hit[1])
     page, rpc = chrome.fetch(trip["url"], label="the trip", wait_for_turn=config.WAIT_FOR_CHROME, with_rpc=True)
-    found = parse_route_page(page, "the trip")
+    try:
+        found = parse_route_page(page, "the trip")
+    except NoRouteError:
+        raise
+    except ValueError as e:
+        saved = save_unreadable(page, trip["url"], str(e))
+        raise UnreadableError(str(e) + (f" (page saved in {saved})" if saved else "")) from e
     match = route_match(rpc, found)
     line = simplify_line(match["polyline"] if match else None, config.POLYLINE_TOLERANCE)
     plan = trip.get("plan")
@@ -239,10 +250,18 @@ def routes_search():
         return json_response({"error": f"google maps rejected the request: {e}"}, 400)
     except BusyError as e:
         return json_response({"error": str(e)}, 503)
+    except UnreadableError as e:  # one odd trip: an error for /health only when it keeps happening
+        _recent["unreadable_in_a_row"] += 1
+        _recent["last_unreadable_at"] = time.time()
+        _recent["last_unreadable"] = str(e)[:300]
+        if _recent["unreadable_in_a_row"] >= config.UNREADABLE_LIMIT:
+            _note_error(f"{_recent['unreadable_in_a_row']} trips in a row couldn't be read: {e}")
+        return json_response({"error": f"google maps routes/search couldn't read this trip's route: {e}"}, 422)
     except Exception as e:
         _note_error(e)
         return json_response({"error": f"google maps routes/search failed: {e}"}, 500)
     _recent["last_ok_at"] = time.time()
+    _recent["unreadable_in_a_row"] = 0
     return json_response(result)
 
 
@@ -267,7 +286,12 @@ def health():
     given = request.get_header("X-Route-Key") or ""
     if not expected or hmac.compare_digest(given.encode(), expected.encode()):
         recent = {"last_ok_at": _iso(_recent["last_ok_at"]), "last_error_at": _iso(_recent["last_error_at"]),
-                  "last_error": _recent["last_error"]}
+                  "last_error": _recent["last_error"],
+                  # Trips whose page loaded but couldn't be read (answered 422, saved in DEBUG_DIR):
+                  # an error above only after UNREADABLE_LIMIT in a row.
+                  "unreadable_in_a_row": _recent["unreadable_in_a_row"],
+                  "last_unreadable_at": _iso(_recent["last_unreadable_at"]),
+                  "last_unreadable": _recent["last_unreadable"]}
         out["google"] = recent
         out["waze"] = recent  # same block under GET.route's name, for callers that read it
         out["chrome"] = chrome.status()
