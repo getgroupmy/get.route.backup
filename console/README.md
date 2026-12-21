@@ -7,20 +7,22 @@ GET.teksi, ...) calls it with its own key; the console asks the scrapers in
 the order you set and moves on when one doesn't answer. The console at
 `/admin` is where people sign in.
 
-It runs twice, so Google Maps keeps working when either machine is down:
+It runs twice, one on each Mac mini, so Google Maps keeps working when
+either Mac is down:
 
 ```
-                ┌─► gmap.getcdn.link  ─► console on the Mac mini (deploy/mac) ─┬─► Mac scraper  first
- GET.ride ──────┤   (Google Maps server 1)                                     └─► NAS scraper  second
+                ┌─► gmap.getcdn.link  ─► console on the M6 ─┬─► M6 scraper  first
+ GET.ride ──────┤   (Google Maps server 1)                  └─► M4 scraper  second (Tailscale)
  other apps     │
- (a key each)   └─► gmap2.getcdn.link ─► console on the NAS (this folder)     ─┬─► NAS scraper  first
-                    (Google Maps server 2)                                     └─► Mac scraper  second
+ (a key each)   └─► gmap2.getcdn.link ─► console on the M4 ─┬─► M6 scraper  (Tailscale)
+                    (Google Maps server 2)                  └─► M4 scraper
 ```
 
 GET.ride lists both as Google Maps servers and moves to `gmap2` when `gmap`
 doesn't answer. The two consoles share nothing: each has its own apps and
-keys, servers, log, users and audit trail. This README sets up the NAS one;
-the Mac one is in [`deploy/mac/README.md`](deploy/mac/README.md).
+keys, servers, log, users and audit trail. Set them up with
+[`deploy/mac/README.md`](deploy/mac/README.md). Until 21 Dec 2026 `gmap2` ran
+on the NAS; its set-up is kept below, under "Set it up on a NAS".
 
 **For GET's own apps only.** It serves Google Maps' answers, read through an
 automated Chrome, which Google's terms very likely forbid. It is not a
@@ -73,9 +75,9 @@ name for 15 minutes), or with the admin token. The first time, sign in with
 the token and create your own user under **Admins**. The scrapers' keys are
 encrypted with `GM_SECRET_KEY` and never shown again after you save them.
 
-## Set it up on the NAS
+## Set it up on a NAS (not in use)
 
-It runs next to the NAS's traffic-scraper, in GET.route's Docker network,
+Not used since the M4 took over `gmap2`. It runs next to the NAS's traffic-scraper, in GET.route's Docker network,
 and uses GET.route's Cloudflare Tunnel; it needs no browser and little memory
 (capped at 256 MB).
 

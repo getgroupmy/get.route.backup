@@ -1,20 +1,24 @@
-# Traffic Scraper on the Mac mini
+# Traffic Scraper on the Mac minis
 
-The Mac mini runs a Traffic Scraper of its own, next to the NAS's
-([deploy/nas](../nas/README.md)). Its processor is much faster than the
-NAS's, and on the NAS the processor was the limit (see "How many windows"
-there).
+Two Mac minis run a Traffic Scraper each: the **M6** and the **M4**. They
+replaced the NAS's scraper ([deploy/nas](../nas/README.md), stopped since
+21 Dec 2026): a Mac's processor is much faster than the NAS's, and on the NAS
+the processor was the limit.
 
 Apps don't call the scrapers directly: they call the **Google Maps console**
-([console](../../console/README.md)), which runs on both machines and asks
-the scrapers in order:
+([console](../../console/README.md)), which runs on both Macs and asks
+both scrapers, the other Mac's over Tailscale:
 
 ```
-                ┌─► gmap.getcdn.link  ─► console on the Mac ─┬─► Mac scraper  http://127.0.0.1:8000     first
- GET.ride ──────┤                                            └─► NAS scraper  http://100.74.192.71:8301 second (Tailscale)
- other apps     └─► gmap2.getcdn.link ─► console on the NAS ─┬─► NAS scraper  http://traffic-scraper:8000 first
- (a key each)                                                └─► Mac scraper  http://192.168.0.101:8000 second
+                ┌─► gmap.getcdn.link  ─► console on the M6 ─┬─► M6 scraper  http://127.0.0.1:8000             first
+ GET.ride ──────┤                                           └─► M4 scraper  http://100.119.120.30:8110 (Tailscale) second
+ other apps     └─► gmap2.getcdn.link ─► console on the M4 ─┬─► M6 scraper  http://100.75.109.86:8000 (Tailscale)
+ (a key each)                                               └─► M4 scraper  http://127.0.0.1:8110
 ```
+
+On the M4, GET.route already uses ports 8000 and 8100–8108, so its scraper
+has `PORT=8110` in `.env` (and its console `GM_PORT=8089`). Use the Mac's own
+port wherever this page says 8000.
 
 This page sets up the **scraper** on the Mac. The console on the Mac is in
 [console/deploy/mac](../../console/deploy/mac/README.md), and needs this
@@ -78,18 +82,23 @@ scraper running first.
 
    It prints the seconds, metres and polyline points.
 
-4. **Reachable from the NAS.** The NAS's console asks this scraper as its
-   second server, at `http://192.168.0.101:8000` (the Mac's fixed address on
-   the office network). The scraper already listens on every address of the
-   Mac and needs its key for every call. If the macOS firewall is on, allow
-   incoming connections for Python when macOS asks, or in System Settings ›
-   Network › Firewall › Options. Check from the NAS:
+4. **Reachable from the other Mac.** The other Mac's console asks this
+   scraper at the Mac's **Tailscale** address (`tailscale ip -4`; the M6 is
+   `100.75.109.86`, the M4 `100.119.120.30`), not its office address: Python
+   under launchd can't reach office addresses (see
+   [console/deploy/mac](../../console/deploy/mac/README.md)). The scraper
+   already listens on every address of the Mac and needs its key for every
+   call. If the macOS firewall is on, allow incoming connections for Python
+   when macOS asks, or in System Settings › Network › Firewall › Options.
+   Check from the other Mac, with its console's own Python:
 
    ```bash
-   curl -s -m 5 http://192.168.0.101:8000/health; echo
+   ~/traffic-scraper/console/.venv/bin/python -c "import httpx; print(httpx.get('http://100.119.120.30:8110/health', timeout=5).text)"
    ```
 
-   It answers `{"status": "ok", ...}`.
+   It answers `{"status": "ok", "service": "get.route.backup", "component": "scraper", ...}`.
+   "Connection refused" means the address is reached but nothing listens on
+   that port: check `PORT` in this Mac's `.env`.
 
    The scraper has no public address of its own: `gmap.getcdn.link` goes to
    the console, which then asks this scraper.
@@ -132,7 +141,7 @@ Starting Chrome is the heavy part, not answering: many windows starting at
 once take the whole processor and every lookup misses. So `env.example`
 keeps 8 windows open all the time (`WARM_WINDOWS=8`, about 3.2 GB) and caps
 the pool at 10 (`CHROME_WINDOWS=10`). A lookup beyond that answers 503
-after 1 s and the console asks the NAS.
+after 1 s and the console asks the other Mac.
 
 To change them, edit `deploy/mac/.env` (typing `WARM_WINDOWS=8` at the
 prompt doesn't change the file):
@@ -148,7 +157,7 @@ then restart (`launchctl kickstart -k gui/$(id -u)/my.getride.traffic-scraper`).
 - Google sees every lookup from your office's internet address, whichever
   machine makes it. Moving lookups to the Mac doesn't change how many Google
   Maps requests that address makes.
-- The Mac and the NAS scrapers each have their own key. Each is only in its
+- The M6 and the M4 scrapers each have their own key. Each is only in its
   `.env` file and in the two consoles' server lists.
 
 ## Map data (get.map)
