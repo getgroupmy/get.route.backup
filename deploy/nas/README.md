@@ -94,7 +94,9 @@ Differences from GET.route:
 
 Errors, as on GET.route: a bad parameter is a 400 naming the field, "no
 route between these places" is a 400, a wrong key is a 401, and a page
-that fails to load is a 500.
+that fails to load is a 500. A page that loads but whose route can't be read
+(an odd trip, or a layout the reader doesn't know) is a **422**: that trip,
+not the scraper.
 
 ## The Google Maps console: apps, keys, Mac and NAS
 
@@ -146,6 +148,15 @@ the container saves what Chrome saw (a screenshot, the page HTML and a
 `summary.txt` of its text and buttons) in `deploy/nas/debug/<time>/`.
 Open the screenshot first: it usually shows why (a consent page, a blank
 page, an unexpected layout).
+
+If the page loads but the route can't be read, the answer is a 422 and the
+page is saved in `deploy/nas/debug/<time>-unreadable/` (`page.html`, and
+`summary.txt` with the link, the error and the first route's text); the
+newest 50 saved pages are kept. One such trip doesn't make the scraper look
+offline: `/health` counts them (`unreadable_in_a_row`, `last_unreadable`) and
+reports an error only after 3 in a row (`UNREADABLE_LIMIT`), which a
+successful lookup resets. The consoles pass a 422 back to the app as they do
+"no route", without resting the scraper.
 
 On your computer you can also watch Chrome work: start the API with
 `HEADLESS=0 python run.py` and a Chrome window opens for each query.

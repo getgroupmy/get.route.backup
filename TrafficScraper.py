@@ -362,6 +362,46 @@ def save_debug(driver, label):
         return None
 
 
+DEBUG_KEEP = 50   # saved pages kept in DEBUG_DIR (oldest removed first)
+
+
+def save_unreadable(page_source, url, error):
+    """If DEBUG_DIR is set, save a page that loaded but couldn't be read (its
+    HTML, and a summary: the link, the error and the first route's text), so
+    the reader can be fixed for that layout. Keeps the newest DEBUG_KEEP
+    folders. Returns the folder, or None."""
+    root = os.environ.get("DEBUG_DIR")
+    if not root:
+        return None
+    try:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        folder = os.path.join(root, stamp + "-unreadable")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "page.html"), "w", encoding="utf-8") as f:
+            f.write(page_source or "")
+        soup = BS(page_source or "", "html.parser")
+        first = soup.find(attrs={"data-trip-index": "0"})
+        with open(os.path.join(folder, "summary.txt"), "w", encoding="utf-8") as f:
+            f.write(f"link: {url}\nerror: {error}\n\n")
+            f.write("FIRST ROUTE: " + (first.get_text(" ", strip=True)[:1000] if first else "(no list of routes)") + "\n")
+            f.write("DETAILS PANEL: " + str(READY_TEXT in (page_source or "")) + "\n")
+        _prune(root)
+        return folder
+    except Exception:
+        return None
+
+
+def _prune(root, keep=None):
+    keep = DEBUG_KEEP if keep is None else keep
+    try:
+        dirs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+    except OSError:
+        return
+    import shutil
+    for d in dirs[:max(0, len(dirs) - keep)]:
+        shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+
+
 def parse_route_page(page_source, label="route"):
     """Directions page HTML -> {"time": min, "distance": km, "via": str|None,
     "has_tolls": bool, "traffic": str|None}. Reads the "Details" view if the

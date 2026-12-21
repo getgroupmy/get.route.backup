@@ -152,7 +152,9 @@ def total_timeout_ms() -> int:
         return get_setting(db, "total_timeout_ms")
 
 
-PASS_BACK = {200, 400, 404}  # the answer about this trip (no route, a bad place): never a server failure
+# The answer about this trip (no route, a bad place, a page the scraper couldn't read): never a server
+# failure. A scraper that can't read pages at all says so in its own /health (after a few in a row).
+PASS_BACK = {200, 400, 404, 422}
 
 
 def forward(path_qs: str, method: str = "GET") -> Result:

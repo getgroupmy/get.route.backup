@@ -210,3 +210,16 @@ def test_a_busy_scraper_moves_the_call_to_the_next_one(env):
     key = {"X-Route-Key": add_app(c)["api_key"]}
     fake.answers["mac"] = 503  # every Chrome window busy (WAIT_FOR_CHROME)
     assert c.get(Q, headers=key).json()["server"] == "nas"
+
+
+def test_a_page_the_scraper_couldnt_read_is_passed_back_without_resting_it(env):
+    c, fake = env
+    add_server(c, "Mac mini", "mac")
+    add_server(c, "NAS", "nas")
+    key = {"X-Route-Key": add_app(c)["api_key"]}
+    fake.answers["mac"] = 422
+    before = proxy.status["last_error_at"]
+    r = c.get(Q, headers=key)
+    assert r.status_code == 422 and "mac says 422" in r.json()["error"]
+    assert proxy.resting_seconds(c.get("/admin/api/backends", headers=ADMIN).json()[0]["id"]) == 0
+    assert proxy.status["last_error_at"] == before, "not a failure of the service"

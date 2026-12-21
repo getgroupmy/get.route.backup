@@ -29,7 +29,11 @@ environment variable; the defaults work out of the box.
                    estimate (Google's estimate for that hour, the default),
                    low or high (the ends of its "typically" range), middle
     DEBUG_DIR      when a page fails to load, save a screenshot, its HTML and
-                   a summary here (default: debug; empty = don't save)
+                   a summary here; also a page that loads but can't be read
+                   (default: debug; empty = don't save; the newest 50 kept)
+    UNREADABLE_LIMIT  unreadable trips in a row before the scraper reports an
+                   error in /health (default 3): one odd trip is answered 422
+                   and doesn't make the scraper look offline
 """
 import os
 
@@ -41,6 +45,7 @@ WARM_WINDOWS = int(os.environ.get("WARM_WINDOWS", "0"))
 HEADLESS = os.environ.get("HEADLESS", "1") != "0"
 WARM_ON_START = os.environ.get("WARM_ON_START", "0") == "1"
 POLYLINE_TOLERANCE = float(os.environ.get("POLYLINE_TOLERANCE", "5"))
+UNREADABLE_LIMIT = max(1, int(os.environ.get("UNREADABLE_LIMIT", "3")))
 # Named in /health so an installer (or a person) can tell this service apart
 # from GET.route and the others: {"service": "get.route.backup", "component": "scraper"}.
 SERVICE = "get.route.backup"
