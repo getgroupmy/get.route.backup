@@ -18,7 +18,9 @@ both scrapers, the other Mac's over Tailscale:
 
 On the M4, GET.route already uses ports 8000 and 8100–8108, so its scraper
 has `PORT=8110` in `.env` (and its console `GM_PORT=8089`). Use the Mac's own
-port wherever this page says 8000.
+port wherever this page says 8000. The M4's copy of this repository is
+`~/srv/gmap-console/repo`, not `~/traffic-scraper` (its console runs from the
+`console/` folder there).
 
 This page sets up the **scraper** on the Mac. The console on the Mac is in
 [console/deploy/mac](../../console/deploy/mac/README.md), and needs this

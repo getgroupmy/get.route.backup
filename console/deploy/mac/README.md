@@ -28,6 +28,15 @@ This page sets up either Mac. On the **M4**, GET.route already uses ports
 on `8089` (`GM_PORT`), with `GM_PUBLIC_URL=https://gmap2.getcdn.link`; use
 those wherever this page says 8000, 8300 and `gmap.getcdn.link`.
 
+**On the M4 the repository is `~/srv/gmap-console/repo`**, not
+`~/traffic-scraper`: the console runs from `~/srv/gmap-console/repo/console`.
+Use that path wherever this page says `~/traffic-scraper`. To see the M4
+console's version:
+
+```bash
+git -C ~/srv/gmap-console/repo log --oneline -1
+```
+
 The two consoles don't share anything: each has its own apps and keys,
 servers, request log, users and audit trail. A change in one (a new app, a
 new scraper key) is made in the other too.
