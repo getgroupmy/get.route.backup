@@ -1,6 +1,6 @@
 # Traffic Scraper on the Mac minis
 
-Two Mac minis run a Traffic Scraper each: the **M6** and the **M4**. They
+Two Mac minis run a Traffic Scraper each: the **Mac Mini M6** and the **Mac Mini M4 Pro**. They
 replaced the NAS's scraper ([deploy/nas](../nas/README.md), stopped since
 21 Dec 2026): a Mac's processor is much faster than the NAS's, and on the NAS
 the processor was the limit.
@@ -10,15 +10,15 @@ Apps don't call the scrapers directly: they call the **Google Maps console**
 both scrapers, the other Mac's over Tailscale:
 
 ```
-                ┌─► gmap.getcdn.link  ─► console on the M6 ─┬─► M6 scraper  http://127.0.0.1:8000             first
- GET.ride ──────┤                                           └─► M4 scraper  http://100.119.120.30:8110 (Tailscale) second
- other apps     └─► gmap2.getcdn.link ─► console on the M4 ─┬─► M6 scraper  http://100.75.109.86:8000 (Tailscale)
- (a key each)                                               └─► M4 scraper  http://127.0.0.1:8110
+                ┌─► gmap.getcdn.link  ─► console on the M6     ─┬─► M6 scraper      http://127.0.0.1:8000             first
+ GET.ride ──────┤                                               └─► M4 Pro scraper  http://100.119.120.30:8110 (Tailscale) second
+ other apps     └─► gmap2.getcdn.link ─► console on the M4 Pro ─┬─► M6 scraper      http://100.75.109.86:8000 (Tailscale)
+ (a key each)                                                   └─► M4 Pro scraper  http://127.0.0.1:8110
 ```
 
-On the M4, GET.route already uses ports 8000 and 8100–8108, so its scraper
+On the M4 Pro, GET.route already uses ports 8000 and 8100–8108, so its scraper
 has `PORT=8110` in `.env` (and its console `GM_PORT=8089`). Use the Mac's own
-port wherever this page says 8000. The M4's copy of this repository is
+port wherever this page says 8000. The M4 Pro's copy of this repository is
 `~/srv/gmap-console/repo`, not `~/traffic-scraper` (its console runs from the
 `console/` folder there).
 
@@ -86,7 +86,7 @@ scraper running first.
 
 4. **Reachable from the other Mac.** The other Mac's console asks this
    scraper at the Mac's **Tailscale** address (`tailscale ip -4`; the M6 is
-   `100.75.109.86`, the M4 `100.119.120.30`), not its office address: Python
+   `100.75.109.86`, the M4 Pro `100.119.120.30`), not its office address: Python
    under launchd can't reach office addresses (see
    [console/deploy/mac](../../console/deploy/mac/README.md)). The scraper
    already listens on every address of the Mac and needs its key for every
@@ -159,7 +159,7 @@ then restart (`launchctl kickstart -k gui/$(id -u)/my.getride.traffic-scraper`).
 - Google sees every lookup from your office's internet address, whichever
   machine makes it. Moving lookups to the Mac doesn't change how many Google
   Maps requests that address makes.
-- The M6 and the M4 scrapers each have their own key. Each is only in its
+- The M6 and the M4 Pro scrapers each have their own key. Each is only in its
   `.env` file and in the two consoles' server lists.
 
 ## Map data (get.map)
