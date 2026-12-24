@@ -2,26 +2,26 @@
 
 The Traffic Scraper answers with Google Maps' live drive time, distance and
 road shape: Chrome and a small API, in the style of GET.route. It runs on two
-Mac minis, the **M6** and the **M4**, natively on macOS
+Mac minis, the **Mac Mini M6** and the **Mac Mini M4 Pro**, natively on macOS
 ([deploy/mac/README.md](deploy/mac/README.md)).
 
 **It has no public address.** Apps call the **Google Maps console**
 ([console/README.md](console/README.md)) at `gmap.getcdn.link` (on the M6) or
-`gmap2.getcdn.link` (on the M4), each with its own app key; each console
+`gmap2.getcdn.link` (on the M4 Pro), each with its own app key; each console
 asks both scrapers, the other Mac's over Tailscale:
 
 ```
-                ┌─► gmap.getcdn.link  ─► console on the M6 ─┬─► M6 scraper  127.0.0.1:8000             first
- GET.ride ──────┤                                           └─► M4 scraper  100.119.120.30:8110 (Tailscale) second
- other apps     └─► gmap2.getcdn.link ─► console on the M4 ─┬─► M6 scraper  100.75.109.86:8000 (Tailscale)
- (a key each)                                               └─► M4 scraper  127.0.0.1:8110
+                ┌─► gmap.getcdn.link  ─► console on the M6     ─┬─► M6 scraper      127.0.0.1:8000             first
+ GET.ride ──────┤                                               └─► M4 Pro scraper  100.119.120.30:8110 (Tailscale) second
+ other apps     └─► gmap2.getcdn.link ─► console on the M4 Pro ─┬─► M6 scraper      100.75.109.86:8000 (Tailscale)
+ (a key each)                                                   └─► M4 Pro scraper  127.0.0.1:8110
 ```
 
-The M4 scraper uses port 8110 and its console 8089, because GET.route already
-uses 8000 and 8100–8108 on the M4. Each scraper listens on every address of its Mac and
+The M4 Pro scraper uses port 8110 and its console 8089, because GET.route already
+uses 8000 and 8100–8108 on the M4 Pro. Each scraper listens on every address of its Mac and
 needs its key for every call.
 
-**The NAS no longer runs a scraper** (stopped 21 Dec 2026, when the M4
+**The NAS no longer runs a scraper** (stopped 21 Dec 2026, when the M4 Pro
 replaced it). Its set-up is kept below, under
 [On a Synology NAS](#on-a-synology-nas-not-in-use), for adding one again.
 
@@ -103,7 +103,7 @@ that fails to load is a 500. A page that loads but whose route can't be read
 (an odd trip, or a layout the reader doesn't know) is a **422**: that trip,
 not the scraper.
 
-## The Google Maps console: apps, keys, M6 and M4
+## The Google Maps console: apps, keys, M6 and M4 Pro
 
 Apps don't call a scraper directly. They call the **Google Maps console**
 ([console/README.md](console/README.md)), the same console as GET.route's Waze console: a
@@ -111,7 +111,7 @@ key per app with its own limit, the scrapers in order with failover, health
 every minute, a request log, and an admin page at `/admin` with sign-in,
 roles (owner, admin, developer, viewer) and an audit trail. It runs on both
 Macs, each console asking both scrapers (see the drawing at the top):
-`gmap.getcdn.link` on the M6 and `gmap2.getcdn.link` on the M4. GET.ride asks
+`gmap.getcdn.link` on the M6 and `gmap2.getcdn.link` on the M4 Pro. GET.ride asks
 `gmap` first and `gmap2` when it doesn't answer.
 
 The scraper on a Mac mini (natively, not in Docker): [deploy/mac/README.md](deploy/mac/README.md).
@@ -134,7 +134,7 @@ The console on a Mac: [console/deploy/mac/README.md](console/deploy/mac/README.m
   installer can tell it apart from GET.route and the others:
   `{"status": "ok", "service": "get.route.backup", "component": "scraper", ...}`.
   With the key it also shows the last success, the last error and the Chrome
-  windows. On a Mac (port 8110 on the M4):
+  windows. On a Mac (port 8110 on the M4 Pro):
 
   ```bash
   curl -s -H "X-Route-Key: $ROUTE_API_KEY" http://127.0.0.1:8000/health
@@ -215,7 +215,7 @@ without areas do not share the load.
 
 ## On a Synology NAS (not in use)
 
-The NAS ran a scraper (and the `gmap2` console) until the M4 replaced it on
+The NAS ran a scraper (and the `gmap2` console) until the M4 Pro replaced it on
 21 Dec 2026; it is stopped there, not removed. These steps set one up again,
 e.g. as a third scraper. To start the stopped one again:
 `cd /volume1/docker/traffic-scraper/deploy/nas && sudo docker compose up -d`.

@@ -11,11 +11,11 @@ It runs twice, one on each Mac mini, so Google Maps keeps working when
 either Mac is down:
 
 ```
-                ┌─► gmap.getcdn.link  ─► console on the M6 ─┬─► M6 scraper  first
- GET.ride ──────┤   (Google Maps server 1)                  └─► M4 scraper  second (Tailscale)
+                ┌─► gmap.getcdn.link  ─► console on the M6     ─┬─► M6 scraper      first
+ GET.ride ──────┤   (Google Maps server 1)                      └─► M4 Pro scraper  second (Tailscale)
  other apps     │
- (a key each)   └─► gmap2.getcdn.link ─► console on the M4 ─┬─► M6 scraper  (Tailscale)
-                    (Google Maps server 2)                  └─► M4 scraper
+ (a key each)   └─► gmap2.getcdn.link ─► console on the M4 Pro ─┬─► M6 scraper      (Tailscale)
+                    (Google Maps server 2)                      └─► M4 Pro scraper
 ```
 
 GET.ride lists both as Google Maps servers and moves to `gmap2` when `gmap`
@@ -77,7 +77,7 @@ encrypted with `GM_SECRET_KEY` and never shown again after you save them.
 
 ## Set it up on a NAS (not in use)
 
-Not used since the M4 took over `gmap2`. It runs next to the NAS's traffic-scraper, in GET.route's Docker network,
+Not used since the M4 Pro took over `gmap2`. It runs next to the NAS's traffic-scraper, in GET.route's Docker network,
 and uses GET.route's Cloudflare Tunnel; it needs no browser and little memory
 (capped at 256 MB).
 

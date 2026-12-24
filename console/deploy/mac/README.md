@@ -4,33 +4,33 @@ Two consoles, one on each Mac mini, so Google Maps keeps working when either
 Mac is down:
 
 ```
-                    ┌─► gmap.getcdn.link  ─ M6's tunnel ─► console on the M6 ─┬─► M6 scraper  http://127.0.0.1:8000              first
- GET.ride ──────────┤   (Google Maps server 1)    127.0.0.1:8300              └─► M4 scraper  http://100.119.120.30:8110 (Tailscale) second
+                    ┌─► gmap.getcdn.link  ─ M6's tunnel     ─► console on the M6     ─┬─► M6 scraper      http://127.0.0.1:8000              first
+ GET.ride ──────────┤   (Google Maps server 1)    127.0.0.1:8300                      └─► M4 Pro scraper  http://100.119.120.30:8110 (Tailscale) second
  (Google Maps       │
-  servers)          └─► gmap2.getcdn.link ─ M4's tunnel ─► console on the M4 ─┬─► M6 scraper  http://100.75.109.86:8000 (Tailscale)
-                        (Google Maps server 2)    127.0.0.1:8089              └─► M4 scraper  http://127.0.0.1:8110
+  servers)          └─► gmap2.getcdn.link ─ M4 Pro's tunnel ─► console on the M4 Pro ─┬─► M6 scraper      http://100.75.109.86:8000 (Tailscale)
+                        (Google Maps server 2)    127.0.0.1:8089                      └─► M4 Pro scraper  http://127.0.0.1:8110
 ```
 
 - **Every day:** GET.ride asks `gmap.getcdn.link`, the console on the M6,
-  which asks the M6's own scraper first and the M4's over Tailscale if the
+  which asks the M6's own scraper first and the M4 Pro's over Tailscale if the
   M6's fails or is busy.
 - **M6 down** (off, asleep, its tunnel down): `gmap.getcdn.link` doesn't
   answer, so GET.ride asks its second Google Maps server,
-  `gmap2.getcdn.link`, the console on the M4.
-- **M4 down:** nothing changes for fares; the M6 console only loses its
+  `gmap2.getcdn.link`, the console on the M4 Pro.
+- **M4 Pro down:** nothing changes for fares; the M6 console only loses its
   second server.
 
-The NAS's scraper and console were replaced by the M4 on 21 Dec 2026 (the NAS
+The NAS's scraper and console were replaced by the M4 Pro on 21 Dec 2026 (the NAS
 scraper is stopped; its set-up is in [`../../README.md`](../../README.md)).
 
-This page sets up either Mac. On the **M4**, GET.route already uses ports
+This page sets up either Mac. On the **M4 Pro**, GET.route already uses ports
 8000, 8088 and 8100–8108, so there the scraper is on `8110` and the console
 on `8089` (`GM_PORT`), with `GM_PUBLIC_URL=https://gmap2.getcdn.link`; use
 those wherever this page says 8000, 8300 and `gmap.getcdn.link`.
 
-**On the M4 the repository is `~/srv/gmap-console/repo`**, not
+**On the M4 Pro the repository is `~/srv/gmap-console/repo`**, not
 `~/traffic-scraper`: the console runs from `~/srv/gmap-console/repo/console`.
-Use that path wherever this page says `~/traffic-scraper`. To see the M4
+Use that path wherever this page says `~/traffic-scraper`. To see the M4 Pro
 console's version:
 
 ```bash
@@ -57,7 +57,7 @@ get it.
 permission, Python under launchd gets "No route to host" for office
 addresses (`192.168.0.…`), while the same request from Terminal works. A
 Tailscale address (`100.…`) isn't "local network" to macOS, so each console
-asks the other Mac's scraper there: the M6 is `100.75.109.86`, the M4
+asks the other Mac's scraper there: the M6 is `100.75.109.86`, the M4 Pro
 `100.119.120.30` (`tailscale ip -4` on each).
 
 ## 1. Install it (on the Mac)
@@ -134,13 +134,13 @@ grep ^GM_ADMIN_TOKEN ~/traffic-scraper/console/deploy/mac/.env | cut -d= -f2 | t
 1. **Admins:** your own user, role owner. From then on sign in with it.
 2. **Servers**, in this order:
    - **This Mac's scraper** (e.g. "Mac scraper" on the M6):
-     `http://127.0.0.1:8000` (`8110` on the M4), with its key:
+     `http://127.0.0.1:8000` (`8110` on the M4 Pro), with its key:
 
      ```bash
      grep ^ROUTE_API_KEY ~/traffic-scraper/deploy/mac/.env | cut -d= -f2 | tr -d '\n' | pbcopy && echo "key copied"
      ```
-   - **The other Mac's scraper** (e.g. "M4 scraper" on the M6): its
-     Tailscale address and port, `http://100.119.120.30:8110` for the M4,
+   - **The other Mac's scraper** (e.g. "M4 Pro scraper" on the M6): its
+     Tailscale address and port, `http://100.119.120.30:8110` for the M4 Pro,
      `http://100.75.109.86:8000` for the M6, with that scraper's key (from
      its own `.env`, copied on that Mac as above). Check from this Mac with
      the console's own Python; it should answer `"component": "scraper"`
@@ -158,7 +158,7 @@ grep ^GM_ADMIN_TOKEN ~/traffic-scraper/console/deploy/mac/.env | cut -d= -f2 | t
 Admin › Settings › Fare AI provider › Google Maps servers:
 
 1. **Add**: `https://gmap.getcdn.link` with the key from step 5.3. **Test**.
-2. **Add**: `https://gmap2.getcdn.link` with the M4 console's GET.ride key
+2. **Add**: `https://gmap2.getcdn.link` with the M4 Pro console's GET.ride key
    (made in its step 5.3). **Test**.
 3. Order: `gmap.getcdn.link` first (**Ask earlier**), `gmap2` second.
 4. **Save changes**.
